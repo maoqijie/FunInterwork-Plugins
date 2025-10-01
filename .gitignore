@@ -1,0 +1,54 @@
+# 编译产物
+*.so
+*.dll
+*.dylib
+*.exe
+*.test
+*.out
+
+# Go 相关
+go.sum
+vendor/
+
+# 构建目录
+dist/
+build/
+*.zip
+
+# IDE 和编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# 临时文件
+*.log
+*.tmp
+*.bak
+*.cache
+
+# Python 相关（如果插件使用 Python）
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+
+# 测试覆盖率
+coverage.txt
+*.cover
+
+# 调试文件
+debug
+*.pprof
+
+# 本地配置（如果有）
+config.local.yaml
+*.local.json
+
+# 各插件的特定忽略规则
+# 插件开发者可以在各自的插件目录中添加 .gitignore

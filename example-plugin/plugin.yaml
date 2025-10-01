@@ -1,0 +1,7 @@
+name: example-plugin
+displayName: 示例市场插件
+version: 1.0.0
+description: 这是一个演示如何开发插件市场插件的示例，展示了插件的基本结构和功能
+author: FunInterwork Team
+source: market  # 标记为市场插件（重要！）
+marketName: example-plugin  # 插件市场中的唯一标识符

@@ -1,0 +1,189 @@
+name: 插件自动打包发布
+
+on:
+  push:
+    tags:
+      - '*@*'  # 匹配格式：plugin-name@version（如 example-plugin@1.0.0）
+
+permissions:
+  contents: write  # 需要写权限以创建 Release
+
+jobs:
+  release-plugin:
+    name: 打包并发布插件
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 获取完整历史以便生成更新日志
+
+      - name: 解析标签信息
+        id: parse_tag
+        run: |
+          # 标签格式: plugin-name@version
+          TAG="${GITHUB_REF#refs/tags/}"
+          echo "完整标签: $TAG"
+
+          # 分离插件名称和版本号
+          PLUGIN_NAME="${TAG%@*}"
+          VERSION="${TAG#*@}"
+
+          echo "插件名称: $PLUGIN_NAME"
+          echo "版本号: $VERSION"
+
+          # 输出到 GitHub Actions 环境变量
+          echo "plugin_name=$PLUGIN_NAME" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+
+      - name: 验证插件目录存在
+        id: validate
+        run: |
+          PLUGIN_NAME="${{ steps.parse_tag.outputs.plugin_name }}"
+          PLUGIN_DIR="$PLUGIN_NAME"
+
+          if [ ! -d "$PLUGIN_DIR" ]; then
+            echo "错误: 插件目录 $PLUGIN_DIR 不存在"
+            exit 1
+          fi
+
+          if [ ! -f "$PLUGIN_DIR/plugin.yaml" ]; then
+            echo "错误: 插件目录中缺少 plugin.yaml"
+            exit 1
+          fi
+
+          echo "插件目录验证通过"
+          echo "plugin_dir=$PLUGIN_DIR" >> $GITHUB_OUTPUT
+
+      - name: 打包插件
+        id: package
+        run: |
+          PLUGIN_NAME="${{ steps.parse_tag.outputs.plugin_name }}"
+          VERSION="${{ steps.parse_tag.outputs.version }}"
+          PLUGIN_DIR="${{ steps.validate.outputs.plugin_dir }}"
+
+          # 创建临时目录
+          mkdir -p dist
+
+          # 进入插件目录并打包
+          cd "$PLUGIN_DIR"
+
+          # 打包为 zip（不包含顶层目录名）
+          ZIP_NAME="${PLUGIN_NAME}.zip"
+          zip -r "../dist/$ZIP_NAME" . -x "*.git*" -x "*.DS_Store" -x "__pycache__/*" -x "*.pyc"
+
+          cd ..
+
+          # 计算 SHA256
+          SHA256=$(sha256sum "dist/$ZIP_NAME" | awk '{print $1}')
+          echo "SHA256: $SHA256"
+
+          # 输出信息
+          echo "zip_path=dist/$ZIP_NAME" >> $GITHUB_OUTPUT
+          echo "zip_name=$ZIP_NAME" >> $GITHUB_OUTPUT
+          echo "sha256=$SHA256" >> $GITHUB_OUTPUT
+
+          echo "插件打包完成: dist/$ZIP_NAME"
+
+      - name: 生成更新日志
+        id: changelog
+        run: |
+          TAG="${{ steps.parse_tag.outputs.tag }}"
+          PLUGIN_NAME="${{ steps.parse_tag.outputs.plugin_name }}"
+
+          # 尝试获取上一个版本的标签
+          PREV_TAG=$(git tag --sort=-creatordate | grep "^${PLUGIN_NAME}@" | sed -n '2p')
+
+          if [ -z "$PREV_TAG" ]; then
+            echo "这是第一个版本"
+            CHANGELOG="初始版本发布"
+          else
+            echo "上一个版本: $PREV_TAG"
+            # 获取两个标签之间的提交记录
+            CHANGELOG=$(git log --pretty=format:"- %s (%h)" "$PREV_TAG..$TAG" -- "$PLUGIN_NAME/" | head -20)
+
+            if [ -z "$CHANGELOG" ]; then
+              CHANGELOG="无显著变更"
+            fi
+          fi
+
+          # 保存到文件
+          echo "$CHANGELOG" > changelog.txt
+          echo "changelog_file=changelog.txt" >> $GITHUB_OUTPUT
+
+      - name: 读取插件信息
+        id: plugin_info
+        run: |
+          PLUGIN_DIR="${{ steps.validate.outputs.plugin_dir }}"
+
+          # 从 plugin.yaml 读取信息（简单解析）
+          DISPLAY_NAME=$(grep "^displayName:" "$PLUGIN_DIR/plugin.yaml" | sed 's/displayName: *//')
+          DESCRIPTION=$(grep "^description:" "$PLUGIN_DIR/plugin.yaml" | sed 's/description: *//')
+          AUTHOR=$(grep "^author:" "$PLUGIN_DIR/plugin.yaml" | sed 's/author: *//')
+
+          echo "显示名称: $DISPLAY_NAME"
+          echo "描述: $DESCRIPTION"
+          echo "作者: $AUTHOR"
+
+          echo "display_name=$DISPLAY_NAME" >> $GITHUB_OUTPUT
+          echo "description=$DESCRIPTION" >> $GITHUB_OUTPUT
+          echo "author=$AUTHOR" >> $GITHUB_OUTPUT
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ steps.parse_tag.outputs.tag }}
+          name: ${{ steps.plugin_info.outputs.display_name }} v${{ steps.parse_tag.outputs.version }}
+          body: |
+            # ${{ steps.plugin_info.outputs.display_name }} v${{ steps.parse_tag.outputs.version }}
+
+            **插件名称**: `${{ steps.parse_tag.outputs.plugin_name }}`
+            **版本号**: `${{ steps.parse_tag.outputs.version }}`
+            **作者**: ${{ steps.plugin_info.outputs.author }}
+            **描述**: ${{ steps.plugin_info.outputs.description }}
+
+            ## 安装方法
+
+            ### 从插件市场安装（推荐）
+
+            1. 登录用户中心：https://funinterwork.yeah114.top
+            2. 进入"插件市场"，搜索 `${{ steps.plugin_info.outputs.display_name }}`
+            3. 点击"获取"或"购买"
+            4. 在"我的插件"中勾选"装载"
+            5. 启动客户端，插件会自动下载并加载
+
+            ### 手动安装
+
+            1. 下载下方的 `${{ steps.package.outputs.zip_name }}`
+            2. 解压到 `~/FunInterwork/plugins/${{ steps.parse_tag.outputs.plugin_name }}/`
+            3. 修改 `plugin.yaml`，将 `source: market` 改为 `source: local`
+            4. 在控制台执行 `reload` 命令
+
+            ## 更新日志
+
+            ${{ steps.changelog.outputs.changelog_file && format('详见 {0}', steps.changelog.outputs.changelog_file) || '无显著变更' }}
+
+            ## 校验信息
+
+            **SHA256**: `${{ steps.package.outputs.sha256 }}`
+
+            ## 相关链接
+
+            - **主项目**: https://github.com/maoqijie/FunInterwork
+            - **用户中心**: https://funinterwork.yeah114.top
+            - **插件 SDK**: https://github.com/maoqijie/FIN-plugin
+          files: |
+            ${{ steps.package.outputs.zip_path }}
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 发布完成
+        run: |
+          echo "✅ 插件发布成功！"
+          echo "插件名称: ${{ steps.parse_tag.outputs.plugin_name }}"
+          echo "版本号: ${{ steps.parse_tag.outputs.version }}"
+          echo "下载地址: https://github.com/${{ github.repository }}/releases/tag/${{ steps.parse_tag.outputs.tag }}"
