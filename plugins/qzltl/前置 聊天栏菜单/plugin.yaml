@@ -1,0 +1,10 @@
+name: chatbar-menu
+displayName: 聊天栏菜单
+version: 1.0.0
+description: 前置插件：为其他插件提供聊天栏菜单系统，支持参数类型校验和交互式输入（移植自 ToolDelta）
+author: FunInterWork
+source: local  # local 或 market
+config:
+  platform:
+    linux_amd64: chatbar-menu-grpc
+    linux_arm64: chatbar-menu-grpc
